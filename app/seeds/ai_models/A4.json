@@ -1,0 +1,28 @@
+{
+  "id": "A4",
+  "category": "A",
+  "number": 4,
+  "name": "Kanda Rattana",
+  "age": 28,
+  "country": "Thailand",
+  "flag": "🇹🇭",
+  "job": "Lifestyle Creator",
+  "bio": {
+    "hobbies": [],
+    "interests": [],
+    "background_life": "Bio details pending — character profile in progress."
+  },
+  "personality": {
+    "type": "TBD",
+    "traits": []
+  },
+  "chat_style": {
+    "texting_patterns": [],
+    "reply_speed": "medium",
+    "emoji_usage": "moderate",
+    "message_length": "medium",
+    "primary_tone": "warm"
+  },
+  "example_messages": [],
+  "is_active": false
+}

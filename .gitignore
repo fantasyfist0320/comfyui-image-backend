@@ -1,0 +1,9 @@
+.venv/
+.env
+docs
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc

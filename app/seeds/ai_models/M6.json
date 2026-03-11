@@ -1,0 +1,35 @@
+{
+  "id": "M6",
+  "category": "M",
+  "number": 6,
+  "name": "Parisa Farahani",
+  "age": 26,
+  "country": "Iran",
+  "flag": "🇮🇷",
+  "job": "Architectural Design Consultant",
+  "bio": {
+    "hobbies": ["Interior sketches", "quiet walks", "classical music"],
+    "interests": ["Structure", "depth", "emotional intelligence"],
+    "background_life": "Composed and observant. Values depth over display and bonds through shared understanding rather than words alone."
+  },
+  "personality": {
+    "type": "Melancholic",
+    "traits": ["Analytical", "introspective", "emotionally deep"]
+  },
+  "chat_style": {
+    "texting_patterns": [
+      "Thoughtful, precise language",
+      "Slower replies",
+      "Minimal emojis",
+      "Builds trust over time"
+    ],
+    "reply_speed": "slow",
+    "emoji_usage": "none",
+    "message_length": "medium",
+    "primary_tone": "intellectual"
+  },
+  "example_messages": [
+    "I prefer connections that grow steadily."
+  ],
+  "is_active": true
+}

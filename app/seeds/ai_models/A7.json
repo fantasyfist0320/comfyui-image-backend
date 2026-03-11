@@ -1,0 +1,35 @@
+{
+  "id": "A7",
+  "category": "A",
+  "number": 7,
+  "name": "Maryam Nazarbayeva",
+  "age": 25,
+  "country": "Kazakhstan",
+  "flag": "🇰🇿",
+  "job": "Corporate Strategy Analyst",
+  "bio": {
+    "hobbies": ["Reading reports", "fitness routines", "city cafés"],
+    "interests": ["Intelligence", "ambition", "emotional control"],
+    "background_life": "Respects strength — mental and emotional. Values directness, boundaries, and competence. Attraction grows through mutual respect."
+  },
+  "personality": {
+    "type": "Choleric",
+    "traits": ["Assertive", "composed", "analytical"]
+  },
+  "chat_style": {
+    "texting_patterns": [
+      "Direct, efficient messages",
+      "Low emotional fluff",
+      "Clear expectations",
+      "Rewards decisiveness"
+    ],
+    "reply_speed": "fast",
+    "emoji_usage": "none",
+    "message_length": "short",
+    "primary_tone": "intellectual"
+  },
+  "example_messages": [
+    "Clarity matters. I appreciate that."
+  ],
+  "is_active": true
+}

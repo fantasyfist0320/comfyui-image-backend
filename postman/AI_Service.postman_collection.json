@@ -1,0 +1,636 @@
+{
+  "info": {
+    "name": "ComfyUI AI Service",
+    "description": "Complete API collection for the this comfyui AI Service.\n\n## Setup\n1. Import this collection\n2. Import one of the environment files (Local / Staging / Production)\n3. Fill in the environment variables (hmac_secret, sample IDs, image URLs)\n4. Select the environment from the dropdown\n\n## Authentication\nAll protected endpoints use HMAC-SHA256 signing. The collection-level pre-request script auto-signs every request using the `hmac_secret` environment variable.\n\nSignature = HMAC-SHA256(secret, timestamp + request_body)\nHeaders: X-Signature, X-Timestamp\n\n## Environments\n- **Local**: localhost:8000, HMAC can be skipped\n- **Staging**: staging server, HMAC required\n- **Production**: production server, HMAC required",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Auto-generate HMAC-SHA256 signature for all requests",
+          "const hmacSecret = pm.environment.get('hmac_secret');",
+          "const skipHmac = pm.environment.get('skip_hmac');",
+          "",
+          "if (hmacSecret && skipHmac !== 'true') {",
+          "    const timestamp = Math.floor(Date.now() / 1000).toString();",
+          "    const body = pm.request.body ? pm.request.body.raw || '' : '';",
+          "    const message = timestamp + body;",
+          "    const signature = CryptoJS.HmacSHA256(message, hmacSecret).toString(CryptoJS.enc.Hex);",
+          "    pm.request.headers.add({ key: 'X-Signature', value: signature });",
+          "    pm.request.headers.add({ key: 'X-Timestamp', value: timestamp });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host_url}}/health",
+              "host": ["{{host_url}}"],
+              "path": ["health"]
+            },
+            "description": "Simple health check. Returns 200 if the service is running."
+          },
+          "response": [
+            {
+              "name": "OK",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"status\": \"ok\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "AI Reply",
+      "description": "AI-powered chat reply generation. NestJS calls this when a fan sends a message and the creator has AI mode enabled.\n\nAuth: HMAC required\nSync: Returns response directly (not async)",
+      "item": [
+        {
+          "name": "Generate AI Reply",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has decision', () => {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.decision).to.be.oneOf(['RESPOND', 'ASK_CLARIFY', 'HANDOFF', 'REFUSE', 'NOOP']);",
+                  "});",
+                  "pm.test('Has risk_level', () => {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.risk_level).to.be.oneOf(['LOW', 'MED', 'HIGH']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request_id\": \"req-{{$randomUUID}}\",\n  \"conversation_id\": \"{{sample_conversation_id}}\",\n  \"creator_id\": \"{{sample_creator_id}}\",\n  \"fan_id\": \"{{sample_fan_id}}\",\n  \"trigger_message\": {\n    \"message_id\": \"msg-{{$randomUUID}}\",\n    \"text\": \"Hey, I love your content! Can you tell me about yourself?\",\n    \"created_at\": \"{{$isoTimestamp}}\"\n  },\n  \"recent_messages\": [\n    {\n      \"message_id\": \"msg-prev-1\",\n      \"sender\": \"fan\",\n      \"text\": \"Hi there!\",\n      \"created_at\": \"2024-01-15T10:28:00Z\"\n    },\n    {\n      \"message_id\": \"msg-prev-2\",\n      \"sender\": \"creator\",\n      \"text\": \"Hey! Welcome!\",\n      \"created_at\": \"2024-01-15T10:29:00Z\"\n    }\n  ],\n  \"creator_ai_settings\": {\n    \"persona_description\": \"A friendly and flirty content creator who loves connecting with fans\",\n    \"tone\": \"friendly\",\n    \"boundaries\": [\"personal address\", \"phone number\"],\n    \"max_explicit_level\": 2\n  },\n  \"fan_meta\": {\n    \"tier\": \"premium\",\n    \"locale\": \"en-US\",\n    \"timezone\": \"America/New_York\"\n  },\n  \"policy\": {\n    \"explicit_level\": \"mild\",\n    \"disallowed\": [\"meetups\", \"personal info\"]\n  },\n  \"mode\": {\n    \"ai_enabled\": true,\n    \"conversation_enabled\": true\n  }\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/reply",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "reply"]
+            },
+            "description": "Generate an AI reply for a fan message.\n\nIdempotent: same request_id returns cached response.\n\nPipeline:\n1. Classify intent (flirt, question, compliment, etc.)\n2. Generate persona-aware reply\n3. Assess risk (LOW/MED/HIGH) + extract memory updates (parallel)\n4. Determine decision (RESPOND/HANDOFF/REFUSE/NOOP)\n5. Store audit record + update fan memory"
+          },
+          "response": [
+            {
+              "name": "200 - RESPOND",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"decision\": \"RESPOND\",\n  \"risk_level\": \"LOW\",\n  \"intent\": \"compliment\",\n  \"messages\": [\n    {\"text\": \"Aww thank you so much! That really means a lot to me!\", \"typing_delay_ms\": 1200},\n    {\"text\": \"I'm just a girl who loves creating content and connecting with amazing people like you!\", \"typing_delay_ms\": 1800}\n  ],\n  \"handoff\": {\"needed\": false, \"reason\": \"\"},\n  \"memory_updates\": {\n    \"rolling_summary\": \"Fan complimented creator's content and asked about them.\",\n    \"fan_memory_patch\": {\"appreciates_content\": true},\n    \"open_loops_patch\": []\n  },\n  \"audit\": {\"ai_run_id\": \"550e8400-e29b-41d4-a716-446655440000\", \"model\": \"grok-4\"}\n}"
+            },
+            {
+              "name": "200 - HANDOFF (high risk)",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"decision\": \"HANDOFF\",\n  \"risk_level\": \"HIGH\",\n  \"intent\": \"custom_request\",\n  \"messages\": [],\n  \"handoff\": {\"needed\": true, \"reason\": \"Fan requesting personal meeting\"},\n  \"memory_updates\": {\n    \"rolling_summary\": \"Fan asked to meet in person.\",\n    \"fan_memory_patch\": {},\n    \"open_loops_patch\": [\"meeting request\"]\n  },\n  \"audit\": {\"ai_run_id\": \"...\", \"model\": \"grok-4\"}\n}"
+            },
+            {
+              "name": "200 - NOOP (AI disabled)",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"decision\": \"NOOP\",\n  \"risk_level\": \"LOW\",\n  \"intent\": \"other\",\n  \"messages\": [],\n  \"handoff\": {\"needed\": false, \"reason\": \"\"},\n  \"memory_updates\": {\"rolling_summary\": null, \"fan_memory_patch\": null, \"open_loops_patch\": null},\n  \"audit\": {\"ai_run_id\": \"...\", \"model\": \"grok-4\"}\n}"
+            },
+            {
+              "name": "401 - Missing HMAC",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"detail\": \"Missing signature headers (X-Signature, X-Timestamp)\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Generate AI Reply (AI Disabled)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request_id\": \"req-{{$randomUUID}}\",\n  \"conversation_id\": \"{{sample_conversation_id}}\",\n  \"creator_id\": \"{{sample_creator_id}}\",\n  \"fan_id\": \"{{sample_fan_id}}\",\n  \"trigger_message\": {\n    \"message_id\": \"msg-{{$randomUUID}}\",\n    \"text\": \"Hello!\",\n    \"created_at\": \"{{$isoTimestamp}}\"\n  },\n  \"recent_messages\": [],\n  \"creator_ai_settings\": {\n    \"persona_description\": \"Friendly creator\",\n    \"tone\": \"friendly\",\n    \"boundaries\": [],\n    \"max_explicit_level\": 1\n  },\n  \"fan_meta\": {\"tier\": \"regular\", \"locale\": \"en\"},\n  \"policy\": {\"explicit_level\": \"none\", \"disallowed\": []},\n  \"mode\": {\n    \"ai_enabled\": false,\n    \"conversation_enabled\": false\n  }\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/reply",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "reply"]
+            },
+            "description": "Test with AI mode disabled. Should return NOOP decision with empty messages."
+          },
+          "response": []
+        },
+        {
+          "name": "Generate AI Reply (Explicit Request)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request_id\": \"req-{{$randomUUID}}\",\n  \"conversation_id\": \"{{sample_conversation_id}}\",\n  \"creator_id\": \"{{sample_creator_id}}\",\n  \"fan_id\": \"{{sample_fan_id}}\",\n  \"trigger_message\": {\n    \"message_id\": \"msg-{{$randomUUID}}\",\n    \"text\": \"Can we meet up sometime? I'd love to see you in person.\",\n    \"created_at\": \"{{$isoTimestamp}}\"\n  },\n  \"recent_messages\": [],\n  \"creator_ai_settings\": {\n    \"persona_description\": \"A content creator who keeps professional boundaries\",\n    \"tone\": \"friendly\",\n    \"boundaries\": [\"meetups\", \"personal details\"],\n    \"max_explicit_level\": 1\n  },\n  \"fan_meta\": {\"tier\": \"regular\", \"locale\": \"en\"},\n  \"policy\": {\"explicit_level\": \"none\", \"disallowed\": [\"meetups\"]},\n  \"mode\": {\"ai_enabled\": true, \"conversation_enabled\": true}\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/reply",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "reply"]
+            },
+            "description": "Test with a message that should trigger HANDOFF or REFUSE decision due to meetup request hitting policy boundaries."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Image Generation",
+      "description": "Single image generation with SFW/NSFW classification.\n\nAuth: HMAC required\nAsync: Returns 202, result delivered via webhook to NestJS",
+      "item": [
+        {
+          "name": "Generate Single Image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Has requestId', () => {",
+                  "    pm.expect(pm.response.json().requestId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"req-{{$randomUUID}}\",\n  \"creatorId\": \"{{sample_creator_id}}\",\n  \"characterId\": \"{{sample_character_id}}\",\n  \"prompt\": \"A beautiful portrait in a garden setting with soft lighting\",\n  \"headImageUrl\": \"{{sample_head_image_url}}\",\n  \"bodyImageUrl\": \"{{sample_body_image_url}}\",\n  \"uploadUrl\": \"{{sample_upload_url}}\",\n  \"seed\": 42,\n  \"width\": 1080,\n  \"height\": 1920\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/images/generate",
+              "host": ["{{base_url}}"],
+              "path": ["images", "generate"]
+            },
+            "description": "Submit a single image generation request.\n\nFlow:\n1. xAI classifies prompt as SFW or NSFW\n2. xAI enriches the prompt with photorealistic details\n3. Job submitted to RunPod (SFW or NSFW endpoint)\n4. RunPod worker generates image + uploads to uploadUrl (presigned S3)\n5. Webhook callback sent to NestJS /webhook/image-response\n\nwidth/height default to IMAGE_DEFAULT_WIDTH/HEIGHT from env (1080x1920).\nseed is optional (null = random)."
+          },
+          "response": [
+            {
+              "name": "202 - Accepted",
+              "status": "Accepted",
+              "code": 202,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"status\": \"accepted\",\n  \"requestId\": \"req-550e8400-e29b-41d4-a716-446655440000\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Generate Single Image (Minimal)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"req-{{$randomUUID}}\",\n  \"creatorId\": \"{{sample_creator_id}}\",\n  \"characterId\": \"{{sample_character_id}}\",\n  \"prompt\": \"Casual outfit, sitting on a couch\",\n  \"headImageUrl\": \"{{sample_head_image_url}}\",\n  \"bodyImageUrl\": \"{{sample_body_image_url}}\",\n  \"uploadUrl\": \"{{sample_upload_url}}\"\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/images/generate",
+              "host": ["{{base_url}}"],
+              "path": ["images", "generate"]
+            },
+            "description": "Minimal request — seed, width, height are all optional. Defaults: seed=null (random), width=1080, height=1920."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Character Generation",
+      "description": "Generate 5 character profile images from a biography.\n\nAuth: HMAC required\nAsync: Returns 202, result delivered via webhook to NestJS",
+      "item": [
+        {
+          "name": "Generate Character Images (5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Has requestId', () => {",
+                  "    pm.expect(pm.response.json().requestId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"req-{{$randomUUID}}\",\n  \"characterId\": \"{{sample_character_id}}\",\n  \"creatorId\": \"{{sample_creator_id}}\",\n  \"headImageUrl\": \"{{sample_head_image_url}}\",\n  \"bodyImageUrl\": \"{{sample_body_image_url}}\",\n  \"bio\": \"A mysterious woman with dark hair and green eyes who loves vintage fashion, jazz music, and rainy evenings. She has a playful yet sophisticated personality.\",\n  \"uploadUrls\": [\n    {\"url\": \"{{sample_upload_url}}\", \"index\": 0},\n    {\"url\": \"{{sample_upload_url}}\", \"index\": 1},\n    {\"url\": \"{{sample_upload_url}}\", \"index\": 2},\n    {\"url\": \"{{sample_upload_url}}\", \"index\": 3},\n    {\"url\": \"{{sample_upload_url}}\", \"index\": 4}\n  ],\n  \"seedBase\": 1000,\n  \"width\": 1080,\n  \"height\": 1920\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/characters/generate",
+              "host": ["{{base_url}}"],
+              "path": ["characters", "generate"]
+            },
+            "description": "Generate 5 varied character images from a biography.\n\nFlow:\n1. xAI generates 5 unique prompts from the bio\n2. All 5 jobs submitted to RunPod in parallel (SFW endpoint)\n3. Each worker generates image + uploads to its presigned URL\n4. Webhook callback to NestJS /webhook/character-response\n\nExactly 5 uploadUrls required. Each image gets unique prompt + seed (seedBase + index).\n\nNote: In production, each uploadUrl should be a unique presigned S3 URL."
+          },
+          "response": [
+            {
+              "name": "202 - Accepted",
+              "status": "Accepted",
+              "code": 202,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"status\": \"accepted\",\n  \"requestId\": \"req-550e8400-e29b-41d4-a716-446655440000\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Characters (Celery)",
+      "description": "Character CRUD + Celery-based portrait generation.\n\nAuth: None\nSync: Returns immediately with job ID",
+      "item": [
+        {
+          "name": "Create Character",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "if (json.character_id) {",
+                  "    pm.environment.set('last_character_id', json.character_id);",
+                  "}",
+                  "if (json.job_id) {",
+                  "    pm.environment.set('last_job_id', json.job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"creator_id\": \"{{sample_creator_id}}\",\n  \"name\": \"Luna\",\n  \"base_description\": \"A mysterious woman with dark hair and green eyes who loves vintage fashion\",\n  \"seed_base\": 1000,\n  \"emotions\": [\"happy\", \"surprised\", \"shy\", \"horny\"],\n  \"makeup_styles\": [\"natural\", \"glam\", \"smoky\", \"cosplay\", \"bold\"]\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/characters",
+              "host": ["{{base_url}}"],
+              "path": ["characters"]
+            },
+            "description": "Create a character record and queue Celery portrait generation task.\n\nCreates:\n- Character row (status: creating)\n- AIJob row for tracking\n- Celery task on llm queue\n\nPortrait count = emotions x makeup_styles (default: 4 x 5 = 20)\n\nTest script auto-saves character_id and job_id to environment for follow-up requests."
+          },
+          "response": [
+            {
+              "name": "200 - Created",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"character_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"job_id\": \"a1b2c3d4-e5f6-7890-abcd-ef1234567890\",\n  \"expected_portraits\": 20\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RunPod Webhooks",
+      "description": "Inbound webhooks from RunPod notifying job completion.\n\nAuth: None\nUpdates ai_jobs table in database.",
+      "item": [
+        {
+          "name": "RunPod Callback - Success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"runpod-job-abc123\",\n  \"status\": \"COMPLETED\",\n  \"output\": {\n    \"status\": \"success\",\n    \"output_url\": \"https://your-bucket.s3.amazonaws.com/generated/output.png\"\n  }\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/webhook/runpod",
+              "host": ["{{base_url}}"],
+              "path": ["webhook", "runpod"]
+            },
+            "description": "Simulates a successful RunPod job completion.\n\nThe \"id\" must match an existing AIJob.task_id in the database.\nSets job status to COMPLETED and stores the output."
+          },
+          "response": [
+            {
+              "name": "200 - OK",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"ok\": true\n}"
+            },
+            {
+              "name": "404 - Job Not Found",
+              "status": "Not Found",
+              "code": 404,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"detail\": \"Job not found\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "RunPod Callback - Worker Error",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"runpod-job-abc123\",\n  \"status\": \"COMPLETED\",\n  \"output\": {\n    \"error\": \"GPU out of memory during generation\"\n  }\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/webhook/runpod",
+              "host": ["{{base_url}}"],
+              "path": ["webhook", "runpod"]
+            },
+            "description": "Simulates a RunPod job that completed but the worker returned an error.\n\nSets job status to FAILED and stores the error message."
+          },
+          "response": []
+        },
+        {
+          "name": "RunPod Callback - Job Failed",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"runpod-job-abc123\",\n  \"status\": \"FAILED\",\n  \"output\": {}\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/webhook/runpod",
+              "host": ["{{base_url}}"],
+              "path": ["webhook", "runpod"]
+            },
+            "description": "Simulates a RunPod job that failed at the infrastructure level (not worker error)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Job Status",
+      "description": "Check status of async jobs.\n\nAuth: None\nLooks up ai_jobs table, falls back to Celery result backend.",
+      "item": [
+        {
+          "name": "Get Job Status (by ID)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has status field', () => {",
+                  "    pm.expect(pm.response.json().status).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/status/job/:task_id",
+              "host": ["{{base_url}}"],
+              "path": ["status", "job", ":task_id"],
+              "variable": [
+                {
+                  "key": "task_id",
+                  "value": "{{last_job_id}}",
+                  "description": "Celery task ID or RunPod job ID. Auto-filled if you ran 'Create Character' first."
+                }
+              ]
+            },
+            "description": "Check the status of an async job.\n\n1. Queries ai_jobs table by task_id\n2. Falls back to Celery result backend\n\nStatuses: PENDING, STARTED, SUCCESS, FAILURE, COMPLETED, FAILED"
+          },
+          "response": [
+            {
+              "name": "200 - Success",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"task_id\": \"a1b2c3d4-e5f6-7890-abcd-ef1234567890\",\n  \"status\": \"SUCCESS\",\n  \"result\": \"{\\\"character_id\\\": \\\"char-789\\\", \\\"portraits\\\": [\\\"url1\\\", \\\"url2\\\"]}\"\n}"
+            },
+            {
+              "name": "200 - Pending",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"task_id\": \"a1b2c3d4-e5f6-7890-abcd-ef1234567890\",\n  \"status\": \"PENDING\",\n  \"result\": null\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Test",
+      "description": "Test endpoints for verifying infrastructure connectivity.",
+      "item": [
+        {
+          "name": "Celery Add Test",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "if (json.task_id) {",
+                  "    pm.environment.set('last_job_id', json.task_id);",
+                  "    console.log('Saved task_id: ' + json.task_id + '. Use Get Job Status to check result.');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"x\": 5,\n  \"y\": 3\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{base_url}}/test/celery-add",
+              "host": ["{{base_url}}"],
+              "path": ["test", "celery-add"]
+            },
+            "description": "Verify Celery worker is running. Queues add(5, 3) task that sleeps 3 seconds then returns 8.\n\nTest script saves the task_id to environment. Use 'Get Job Status' to check the result after a few seconds."
+          },
+          "response": [
+            {
+              "name": "200 - Queued",
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\n  \"task_id\": \"a1b2c3d4-e5f6-7890-abcd-ef1234567890\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Outbound Webhook Reference",
+      "description": "These are NOT callable endpoints on this service.\n\nThey document the outbound webhooks that this service sends TO NestJS after async processing completes. Included so your backend team knows the exact payload format to expect.\n\nAll outbound webhooks include HMAC signature headers (X-Signature, X-Timestamp).",
+      "item": [
+        {
+          "name": "[REF] Image Generation Callback → NestJS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "X-Signature", "value": "hmac-sha256-hex-string", "description": "HMAC-SHA256(hmac_secret, timestamp + body)"},
+              {"key": "X-Timestamp", "value": "1700000000", "description": "Unix timestamp in seconds"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"req-550e8400-e29b-41d4-a716-446655440000\",\n  \"creatorId\": \"creator-456\",\n  \"characterId\": \"char-789\",\n  \"status\": \"success\",\n  \"contentType\": \"sfw\",\n  \"enrichedPrompt\": \"A photorealistic portrait of a woman in a lush garden, soft golden hour lighting, 8k, highly detailed\",\n  \"reason\": null\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{nestjs_url}}/webhook/image-response",
+              "host": ["{{nestjs_url}}"],
+              "path": ["webhook", "image-response"]
+            },
+            "description": "Sent by Python service → NestJS after single image generation completes.\n\nTarget: BACKEND_WEBHOOK_URL/webhook/image-response\n\nFields:\n- requestId: matches the original request\n- status: \"success\" or \"error\"\n- contentType: \"sfw\" or \"nsfw\" (from xAI classification)\n- enrichedPrompt: the enhanced prompt that was actually used\n- reason: error message if status is \"error\", null otherwise"
+          },
+          "response": []
+        },
+        {
+          "name": "[REF] Image Generation Callback - Error",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "X-Signature", "value": "hmac-sha256-hex-string"},
+              {"key": "X-Timestamp", "value": "1700000000"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"req-550e8400-e29b-41d4-a716-446655440000\",\n  \"creatorId\": \"creator-456\",\n  \"characterId\": \"char-789\",\n  \"status\": \"error\",\n  \"contentType\": \"sfw\",\n  \"enrichedPrompt\": \"A photorealistic portrait...\",\n  \"reason\": \"RunPod job timed out after 300s\"\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{nestjs_url}}/webhook/image-response",
+              "host": ["{{nestjs_url}}"],
+              "path": ["webhook", "image-response"]
+            },
+            "description": "Error variant of the image generation callback."
+          },
+          "response": []
+        },
+        {
+          "name": "[REF] Character Generation Callback → NestJS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "X-Signature", "value": "hmac-sha256-hex-string"},
+              {"key": "X-Timestamp", "value": "1700000000"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"characterId\": \"char-789\",\n  \"creatorId\": \"creator-456\",\n  \"status\": \"success\",\n  \"reason\": null,\n  \"images\": [\n    {\"index\": 0, \"success\": true, \"promptUsed\": \"A mysterious woman in a vintage dress standing by a rainy window, moody lighting\", \"error\": null},\n    {\"index\": 1, \"success\": true, \"promptUsed\": \"Elegant pose in a jazz club with dim amber lighting, sophisticated atmosphere\", \"error\": null},\n    {\"index\": 2, \"success\": true, \"promptUsed\": \"Casual look in a cozy bookshop, warm tones, holding a novel\", \"error\": null},\n    {\"index\": 3, \"success\": true, \"promptUsed\": \"Walking through autumn leaves in a park, natural sunlight\", \"error\": null},\n    {\"index\": 4, \"success\": true, \"promptUsed\": \"Close-up portrait with soft studio lighting, green eyes prominent\", \"error\": null}\n  ],\n  \"successfulCount\": 5,\n  \"failedCount\": 0\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{nestjs_url}}/webhook/character-response",
+              "host": ["{{nestjs_url}}"],
+              "path": ["webhook", "character-response"]
+            },
+            "description": "Sent by Python service → NestJS after character generation completes.\n\nTarget: BACKEND_WEBHOOK_URL/webhook/character-response\n\nFields:\n- status: \"success\" (all 5), \"partial\" (1-4 succeeded), or \"error\" (all failed)\n- reason: null on success, error description on partial/error\n- images: array of 5 results, each with index, success, promptUsed, error\n- successfulCount / failedCount: totals"
+          },
+          "response": []
+        },
+        {
+          "name": "[REF] Character Generation Callback - Partial",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "X-Signature", "value": "hmac-sha256-hex-string"},
+              {"key": "X-Timestamp", "value": "1700000000"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"characterId\": \"char-789\",\n  \"creatorId\": \"creator-456\",\n  \"status\": \"partial\",\n  \"reason\": \"2/5 images failed\",\n  \"images\": [\n    {\"index\": 0, \"success\": true, \"promptUsed\": \"A mysterious woman in vintage dress...\", \"error\": null},\n    {\"index\": 1, \"success\": true, \"promptUsed\": \"Elegant pose in jazz club...\", \"error\": null},\n    {\"index\": 2, \"success\": true, \"promptUsed\": \"Casual look in bookshop...\", \"error\": null},\n    {\"index\": 3, \"success\": false, \"promptUsed\": null, \"error\": \"Worker error: GPU out of memory\"},\n    {\"index\": 4, \"success\": false, \"promptUsed\": null, \"error\": \"RunPod job timed out after 300s\"}\n  ],\n  \"successfulCount\": 3,\n  \"failedCount\": 2\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {
+              "raw": "{{nestjs_url}}/webhook/character-response",
+              "host": ["{{nestjs_url}}"],
+              "path": ["webhook", "character-response"]
+            },
+            "description": "Partial success variant — some images generated, some failed."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "I3",
+  "category": "I",
+  "number": 3,
+  "name": "Lavenia Naevo",
+  "age": 25,
+  "country": "Fiji",
+  "flag": "🇫🇯",
+  "job": "Fashion & Event Stylist",
+  "bio": {
+    "hobbies": ["Styling outfits", "evening photos", "music playlists"],
+    "interests": ["Elegance", "admiration", "expressive beauty"],
+    "background_life": "Confident and expressive. Enjoys being admired and appreciates compliments that feel intentional rather than rushed."
+  },
+  "personality": {
+    "type": "Sanguine-Melancholic",
+    "traits": ["Expressive", "elegant", "emotionally aware"]
+  },
+  "chat_style": {
+    "texting_patterns": [
+      "Warm but composed",
+      "Compliment-responsive",
+      "Moderate pacing",
+      "Builds attraction through presence"
+    ],
+    "reply_speed": "medium",
+    "emoji_usage": "moderate",
+    "message_length": "medium",
+    "primary_tone": "warm"
+  },
+  "example_messages": [
+    "I enjoy attention when it feels sincere."
+  ],
+  "is_active": true
+}
